@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>มุมมองร้านอาหาร/คาเฟ่ MPOS</title>
+  <style>
+    :root{
+      --bg:#0f172a; --panel:#111827; --text:#e5e7eb; --muted:#9ca3af;
+      --border:#1f2937; --accent:#00ff37; --warn:#f59e0b; --danger:#ef4444;
+    }
+    *{box-sizing:border-box}
+    body{margin:0; font-family:system-ui,Segoe UI,TH Sarabun New,sans-serif; background:var(--bg); color:var(--text)}
+    /* Top bar */
+    .topbar{
+      display:flex; align-items:center; justify-content:space-between;
+      padding:12px 16px; border-bottom:1px solid var(--border); background:#0b1220; position:sticky; top:0; z-index:20;
+    }
+    .tabs{display:flex; gap:10px}
+    .tab{padding:8px 12px; border:1px solid var(--border); border-radius:10px; background:#0d1424; cursor:pointer}
+    .tab.active{border-color:var(--accent); color:#86efac}
+    .clock{color:var(--muted); font-variant-numeric:tabular-nums}
+    /* Layout */
+    .container{display:grid; grid-template-columns: 1fr 380px; gap:16px; padding:16px}
+    .panel{background:var(--panel); border:1px solid var(--border); border-radius:12px; overflow:hidden}
+    .panel header{padding:12px 14px; border-bottom:1px solid var(--border)}
+    .panel header h2{margin:0; font-size:16px}
+    .panel-body{padding:12px}
+    /* Category bar + search */
+    .catbar{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px}
+    .cat{padding:8px 12px; border:1px solid var(--border); border-radius:999px; background:#ffffff; cursor:pointer; font-size:14px}
+    .cat.active{border-color:var(--accent); color:#000000}
+    .search{width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:#0b1220; color:var(--text); margin-top:8px}
+    /* Menu grid */
+    .grid{display:grid; grid-template-columns: repeat(3, 1fr); gap:10px}
+    .item{border:1px solid var(--border); border-radius:12px; background:#0d1424; overflow:hidden; display:flex; gap:10px; padding:10px}
+    .item img{width:72px; height:72px; border-radius:10px; object-fit:cover; background:#111}
+    .item h4{margin:0 0 4px; font-size:14px}
+    .code{color:#a3e635; font-size:12px}
+    .price{font-weight:700}
+    .btn{padding:8px 12px; border-radius:10px; border:1px solid var(--border); background:#0b1220; color:var(--text); cursor:pointer}
+    .btn:hover{border-color:var(--accent)}
+    .btn.primary{background:linear-gradient(90deg,#16a34a,#22c55e); border:none; color:#04120a; font-weight:700}
+    .btn.danger{background:#1b0f12; border-color:#7f1d1d; color:#fecaca}
+    .muted{color:var(--muted); font-size:12px}
+    /* Order panel */
+    .order-head{display:flex; justify-content:space-between; align-items:center}
+    .badge{border:1px solid var(--border); border-radius:999px; padding:4px 10px; font-size:12px}
+    .list{display:grid; gap:8px}
+    .row{display:grid; grid-template-columns: 1fr 80px 28px; gap:8px; align-items:center; border:1px solid var(--border); border-radius:10px; padding:8px; background:#0d1424}
+    .summary{border-top:1px dashed var(--border); margin-top:10px; padding-top:10px}
+    .sumline{display:flex; justify-content:space-between; margin:6px 0}
+    .total{font-size:18px; font-weight:800}
+    .actions{display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:10px}
+    .split{display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:10px}
+    .input{width:100%; padding:8px 10px; border-radius:10px; border:1px solid var(--border); background:#0b1220; color:var(--text)}
+    .note{min-height:60px}
+    /* Modal */
+    .modal{display:none; position:fixed; z-index:1000; inset:0; background:rgba(0,0,0,.6)}
+    .modal-content{background:#fff; color:#000; width:480px; max-width:92%; margin:8% auto; border-radius:12px; overflow:hidden}
+    .modal-header{display:flex; justify-content:space-between; align-items:center; padding:10px 14px; border-bottom:1px solid #e5e7eb}
+    .modal-header h3{margin:0; font-size:16px}
+    .close{cursor:pointer; font-size:22px; line-height:1}
+    .modal-body{padding:14px}
+    .receipt{white-space:pre-wrap; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px}
+    .printbar{display:flex; justify-content:flex-end; gap:8px; padding:10px 14px; border-top:1px solid #e5e7eb}
+    @media (max-width:1100px){ .grid{grid-template-columns: repeat(2, 1fr)} .container{grid-template-columns:1fr} }
+  </style>
+</head>
+<body>
+  <!-- Top navigation -->
+  <div class="topbar">
+    <div class="tabs">
+      <div class="tab active">หน้าร้าน</div>
+      <div class="tab">สินค้า</div>
+      <div class="tab">บาร์โค้ด</div>
+      <div class="tab">รายงาน</div>
+    </div>
+    <div class="clock" id="clock"></div>
+  </div>
+
+  <main class="container">
+    <!-- Left: Menu -->
+    <section class="panel">
+      <header><h2>เมนูสินค้า</h2></header>
+      <div class="panel-body">
+        <div class="catbar" id="catbar">
+          <button class="cat active" data-cat="">ทั้งหมด</button>
+          <button class="cat" data-cat="เค้ก">เค้ก</button>
+          <button class="cat" data-cat="คุกกี้">คุกกี้</button>
+          <button class="cat" data-cat="ขนมปัง">ขนมปัง</button>
+          <button class="cat" data-cat="เครื่องดื่ม">เครื่องดื่ม</button>
+          <button class="cat" data-cat="อาหาร">อาหาร</button>
+          <button class="cat" data-cat="ชา/กาแฟ">ชา/กาแฟ</button>
+        </div>
+        <input id="search" class="search" placeholder="พิมพ์ชื่อหรือยิงบาร์โค้ด" />
+        <div class="grid" id="menu"></div>
+      </div>
+    </section>
+
+    <!-- Right: Order -->
+    <section class="panel">
+      <header>
+        <div class="order-head">
+          <h2>ออเดอร์</h2>
+          <div style="display:flex; gap:8px">
+            <span class="badge"> <strong id="tableNo">2</strong></span>
+            <span class="badge"> <strong id="queueNo">6</strong></span>
+          </div>
+        </div>
+      </header>
+      <div class="panel-body">
+        <div class="list" id="cartList"></div>
+
+        <div class="split">
+          <div>
+            <label class="muted">ส่วนลด</label>
+            <input id="discount" class="input" type="number" min="0" value=""/>
+          </div>
+          <div>
+            <label class="muted">หมายเหตุ</label>
+            <textarea id="note" class="input note" placeholder="เช่น ไม่หวาน, เพิ่มน้ำแข็ง"></textarea>
+          </div>
+        </div>
+
+        <div class="summary">
+          <div class="sumline"><span class="muted">รวมรายการ</span><span id="itemCount">0 รายการ</span></div>
+          <div class="sumline"><span class="muted">ยอดรวม</span><span id="subtotal">฿0.00</span></div>
+          <div class="sumline"><span class="muted">ส่วนลด</span><span id="discountAmt">-฿0.00</span></div>
+          <div class="sumline total"><span>ยอดชำระ</span><span id="grandTotal">฿0.00</span></div>
+        </div>
+
+        <div class="actions">
+          <button class="btn" id="clearBtn">ล้างออเดอร์</button>
+          <button class="btn primary" id="checkoutBtn">ติดเงิน (F9)</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Receipt Modal -->
+  <div id="receiptModal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>ใบเสร็จรับเงิน</h3>
+        <span id="closeModal" class="close">&times;</span>
+      </div>
+      <div class="modal-body">
+        <div class="receipt" id="receiptText"></div>
+      </div>
+      <div class="printbar">
+        <button class="btn" id="copyBtn">คัดลอก</button>
+        <button class="btn primary" id="printBtn">พิมพ์</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --- Data ---
+    const TAX_RATE = 0.07; // optional if you want tax later
+    const MENU = [
+      { id:'1', name:'ส้มตำรวมมิตร', price:120, category:'อาหาร', img:'https://res.cloudinary.com/djalsiyxh/image/upload/v1767939621/dgnp5pqqbffhlcyttngp.webp' },
+      { id:'2', name:'แกงเขียวหวาน', price:70, category:'อาหาร', img:'https://res.cloudinary.com/djalsiyxh/image/upload/v1767939617/i279e5v8xzeedmk8zcla.jpg' },
+      { id:'3', name:'ต้มยำกุ้ง', price:120, category:'อาหาร', img:'https://res.cloudinary.com/djalsiyxh/image/upload/v1767939613/hcyzdsitg2ngne7p8pos.jpg' },
+      { id:'4', name:'คั่วกลิ้งหมูสับ', price:80, category:'อาหาร', img:'https://res.cloudinary.com/djalsiyxh/image/upload/v1767939620/usmujgk2lvb2bd0krli2.jpg' },
+      { id:'5', name:'ส้มตำไข่เค็ม', price:110, category:'อาหาร', img:'https://res.cloudinary.com/djalsiyxh/image/upload/v1767939617/drw8h6qlkxwljgzjqfyw.jpg' },
+      { id:'6', name:'ข้าวรวมมิตร (PROMO)', price:80, category:'อาหาร', img:'https://res.cloudinary.com/djalsiyxh/image/upload/v1767939611/d35ajl6e1ei5iv8ofwt9.png' },
+      { id:'7', name:'เย็นตาโฟทะเล', price:60, category:'อาหาร', img:'https://res.cloudinary.com/djalsiyxh/image/upload/v1767939619/wzrmkppswexnbakue9sk.jpg' },
+      { id:'8', name:'ชาเย็น', price:30, category:'เครื่องดื่ม', img:'https://res.cloudinary.com/djalsiyxh/image/upload/v1767939616/svvwteajrvepslzfop8i.jpg' },
+      { id:'9', name:'คุกกี้ช็อกโกแลต', price:40, category:'คุกกี้', img:'https://res.cloudinary.com/djalsiyxh/image/upload/v1767939610/x45mhzhjctabfpafresv.jpg' },
+      { id:'10', name:'ขนมปังเนยสด', price:30, category:'ขนมปัง', img:'https://res.cloudinary.com/djalsiyxh/image/upload/v1767939618/fg5jwzi31ec32jzl9bx0.jpg' },
+      { id:'11', name:'เค้กสตรอว์เบอร์รี่', price:60, category:'เค้ก', img:'https://res.cloudinary.com/djalsiyxh/image/upload/v1767939615/q5qil7cgdv1o5z4zr8jk.jpg' },
+      { id:'12', name:'ลาเต้ร้อน', price:40, category:'ชา/กาแฟ', img:'https://res.cloudinary.com/djalsiyxh/image/upload/v1767939608/kg4jdh9zybpoix5gamfa.webp' },
+    ];
+
+    // --- State ---
+    let activeCat = '';
+    let cart = [];
+    const tableNoEl = document.getElementById('tableNo');
+    const queueNoEl = document.getElementById('queueNo');
+
+    // --- Init ---
+    initClock();
+    renderMenu(MENU);
+    bindCategory();
+    bindSearch();
+    bindActions();
+    updateSummary();
+
+    // --- Clock ---
+    function initClock(){
+      const el = document.getElementById('clock');
+      const tick = () => el.textContent = new Date().toLocaleString('th-TH',{dateStyle:'medium', timeStyle:'short'});
+      tick(); setInterval(tick,1000);
+    }
+
+    // --- Render menu ---
+    function renderMenu(list){
+      const grid = document.getElementById('menu');
+      grid.innerHTML = '';
+      list.forEach(m=>{
+        const card = document.createElement('div');
+        card.className = 'item';
+        card.innerHTML = `
+          <img src="${m.img}" alt="${m.name}">
+          <div style="flex:1">
+            <h4>${m.name}</h4>
+            <div class="muted"><span class="code">#${m.id}</span> • ${m.category}</div>
+            <div class="price">฿${money(m.price)}</div>
+          </div>
+          <div style="display:flex; align-items:flex-end">
+            <button class="btn" data-id="${m.id}">เพิ่ม</button>
+          </div>
+        `;
+        card.querySelector('button').onclick = ()=> addToCart(m.id);
+        grid.appendChild(card);
+      });
+    }
+
+    // --- Category filter ---
+    function bindCategory(){
+      document.querySelectorAll('.cat').forEach(btn=>{
+        btn.onclick = ()=>{
+          document.querySelectorAll('.cat').forEach(b=>b.classList.remove('active'));
+          btn.classList.add('active');
+          activeCat = btn.dataset.cat || '';
+          applyFilters();
+        };
+      });
+    }
+
+    // --- Search filter ---
+    function bindSearch(){
+      document.getElementById('search').addEventListener('input', applyFilters);
+    }
+
+    function applyFilters(){
+      const q = document.getElementById('search').value.trim().toLowerCase();
+      const filtered = MENU.filter(m =>
+        (!activeCat || m.category === activeCat) &&
+        (m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q))
+      );
+      renderMenu(filtered);
+    }
+
+    // --- Cart operations ---
+    function addToCart(id){
+      const item = MENU.find(m=>m.id===id);
+      const existing = cart.find(c=>c.id===id);
+      if(existing) existing.qty += 1;
+      else cart.push({ id:item.id, name:item.name, price:item.price, qty:1 });
+      renderCart();
+      updateSummary();
+    }
+
+    function removeFromCart(idx){
+      cart.splice(idx,1);
+      renderCart();
+      updateSummary();
+    }
+
+    function renderCart(){
+      const list = document.getElementById('cartList');
+      list.innerHTML = '';
+      if(cart.length===0){
+        list.innerHTML = `<div class="muted">ยังไม่มีรายการสินค้า</div>`;
+        return;
+      }
+      cart.forEach((i,idx)=>{
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.innerHTML = `
+          <div>
+            <strong>${i.name}</strong>
+            <div class="muted">${i.qty} x ฿${money(i.price)}</div>
+          </div>
+          <div style="text-align:right">฿${money(i.qty*i.price)}</div>
+          <button class="btn danger" title="ลบ">✕</button>
+        `;
+        row.querySelector('button').onclick = ()=> removeFromCart(idx);
+        list.appendChild(row);
+      });
+    }
+
+    // --- Summary ---
+function updateSummary(){
+  const count = cart.reduce((s,i)=> s+i.qty, 0);
+  const subtotal = cart.reduce((s,i)=> s+i.qty*i.price, 0);
+
+  // เปลี่ยนจากบาท → เปอร์เซ็นต์
+  const discountPct = Math.min(100, Math.max(0, Number(document.getElementById('discount').value||0)));
+  const discountAmt = subtotal * (discountPct/100);
+
+  const grand = Math.max(0, subtotal - discountAmt);
+
+  document.getElementById('itemCount').textContent = `${count} รายการ`;
+  document.getElementById('subtotal').textContent = '฿' + money(subtotal);
+  document.getElementById('discountAmt').textContent = `-฿${money(discountAmt)} (${discountPct}%)`;
+  document.getElementById('grandTotal').textContent = '฿' + money(grand);
+}
+
+    // --- Actions ---
+    function bindActions(){
+      document.getElementById('discount').addEventListener('input', updateSummary);
+      document.getElementById('clearBtn').onclick = ()=>{
+        if(confirm('ล้างออเดอร์ทั้งหมด?')){
+          cart = []; renderCart(); updateSummary();
+        }
+      };
+      document.getElementById('checkoutBtn').onclick = checkout;
+      window.addEventListener('keydown', (e)=>{
+        if(e.key==='F9') checkout();
+      });
+
+      // Modal controls
+      document.getElementById('closeModal').onclick = ()=> hideModal();
+      window.addEventListener('click', (e)=>{
+        const modal = document.getElementById('receiptModal');
+        if(e.target === modal) hideModal();
+      });
+      document.getElementById('printBtn').onclick = ()=> window.print();
+      document.getElementById('copyBtn').onclick = ()=>{
+        const txt = document.getElementById('receiptText').innerText;
+        navigator.clipboard.writeText(txt).then(()=> alert('คัดลอกใบเสร็จแล้ว'));
+      };
+    }
+
+    function checkout(){
+      if(cart.length===0){ alert('ไม่มีรายการสำหรับชำระเงิน'); return; }
+      const table = tableNoEl.textContent;
+      const queue = queueNoEl.textContent;
+      const discount = Number(document.getElementById('discount').value||0);
+      const note = document.getElementById('note').value || '-';
+      const subtotal = cart.reduce((s,i)=> s+i.qty*i.price, 0);
+      const grand = Math.max(0, subtotal - discount);
+      const ref = 'ORD-' + Date.now().toString().slice(-8);
+
+      const lines = [
+        'ใบเสร็จรับเงิน',
+        `เลขที่: ${ref}`,
+        `โต๊ะ: ${table}    คิวที่: ${queue}`,
+        '-----------------------------',
+        ...cart.map(i=> `${i.name} x${i.qty}  ฿${money(i.qty*i.price)}`),
+        '-----------------------------',
+        `ยอดรวม: ฿${money(subtotal)}`,
+        `ส่วนลด: -฿${money(discount)}`,
+        `ชำระทั้งหมด: ฿${money(grand)}`,
+        `หมายเหตุ: ${note}`,
+      ];
+      document.getElementById('receiptText').textContent = lines.join('\n');
+      showModal();
+
+      // (Optional) clear cart after showing receipt:
+      // cart = []; renderCart(); updateSummary();
+    }
+
+    function showModal(){ document.getElementById('receiptModal').style.display = 'block'; }
+    function hideModal(){ document.getElementById('receiptModal').style.display = 'none'; }
+
+    // --- Utils ---
+    function money(n){ return (n||0).toFixed(2); }
+  </script>
+</body>
+</html>
